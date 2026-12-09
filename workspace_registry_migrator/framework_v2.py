@@ -107,12 +107,12 @@ class MigrationOptions:
             raise ValueError("max_workers must be at least 1")
         if self.max_workers > 64:
             raise ValueError("max_workers must be 64 or less")
-        if self.target_registry == "uc" and self.source_registry != "uc" and (not self.uc_target_catalog or not self.uc_target_schema):
-            raise ValueError(
-                "uc_target_catalog and uc_target_schema required when "
-                "target_registry='uc' and source is not UC "
-                "(UC→UC can mirror source catalog.schema automatically)"
-            )
+        # uc_target_catalog / uc_target_schema are optional. When blank, the
+        # engine mirrors the source catalog.schema per model (see
+        # _target_model_name). For a non-UC source there is no source
+        # catalog/schema to mirror, so if a target cannot be determined the
+        # engine raises a clear per-model (non-blocking) error at migration time
+        # rather than failing the whole batch up front.
 
 
 # ---------------------------------------------------------------------------
@@ -1349,7 +1349,13 @@ class WorkspaceRegistryMigrator:
         # Determine artifact subpath
         artifact_subpath = self._source_model_artifact_path(version)
 
-        # Download model artifacts to staging via presigned URLs
+        # Download model artifacts to staging via presigned URLs. The legacy
+        # get-artifact REST endpoint only serves the managed DBFS store; for
+        # runs whose artifacts live in a UC Volume or other modern store it
+        # returns 404. In that case fall back to mlflow.artifacts.download_artifacts,
+        # which resolves the correct artifact repository (volume-aware). The
+        # fallback uses the local runtime context, so it applies when the source
+        # is reachable from the current workspace (incl. same-workspace source→target).
         try:
             self.source_rest.download_artifact_tree(
                 run_id=run_id,
@@ -1357,8 +1363,24 @@ class WorkspaceRegistryMigrator:
                 dst_path=staging_dir,
             )
         except Exception as exc:
-            self.logger.warning(f"Model artifact download failed for {run_id}/{artifact_subpath}: {exc}")
-            raise
+            self.logger.warning(
+                f"REST artifact download failed for {run_id}/{artifact_subpath}: {exc}; "
+                f"trying mlflow.artifacts fallback"
+            )
+            try:
+                import mlflow.artifacts as _mlflow_artifacts
+
+                _mlflow_artifacts.download_artifacts(
+                    run_id=run_id,
+                    artifact_path=artifact_subpath,
+                    dst_path=staging_dir,
+                    tracking_uri=self.source_credentials.resolved_tracking_uri(),
+                )
+            except Exception as exc2:
+                self.logger.warning(
+                    f"Model artifact download failed for {run_id}/{artifact_subpath}: {exc2}"
+                )
+                raise
 
         # Optionally download all run artifacts
         if self.options.include_run_artifacts and self.options.download_artifacts:
@@ -1952,8 +1974,20 @@ class WorkspaceRegistryMigrator:
 
     # ---- Tracking table ----
 
-    def persist_discovery_tracking(self, bundle: DiscoveryBundle) -> int:
-        """MERGE discovery results into the tracking table before migration starts."""
+    def persist_discovery_tracking(
+        self,
+        bundle: DiscoveryBundle,
+        batch_id: str | None = None,
+        migration_run_id: str | None = None,
+        migrated_by: str | None = None,
+    ) -> int:
+        """MERGE discovery results into the tracking table before migration starts.
+
+        Source ``params``/``metrics`` counts are computed dict-natively from the
+        discovery bundle's runs (no re-query). Optional ``batch_id`` /
+        ``migration_run_id`` / ``migrated_by`` are written as additive lineage
+        columns.
+        """
         if not self.tracking_table:
             return 0
 
@@ -1968,6 +2002,18 @@ class WorkspaceRegistryMigrator:
             for run in runs
             if run.get("info", {}).get("run_id")
         }
+        # run_id -> (#params, #metrics) for source-side parity in the tracking table.
+        run_counts: dict[str, tuple[int, int]] = {}
+        for runs in bundle.runs_by_experiment_id.values():
+            for run in runs:
+                rid = run.get("info", {}).get("run_id", "")
+                if not rid:
+                    continue
+                data = run.get("data", {}) or {}
+                run_counts[rid] = (
+                    len(data.get("params", []) or []),
+                    len(data.get("metrics", []) or []),
+                )
         experiment_name_by_id = {
             experiment.get("experiment_id", ""): experiment.get("name", "")
             for experiment in bundle.experiments
@@ -1989,6 +2035,13 @@ class WorkspaceRegistryMigrator:
                 for version in versions
                 if version.get("run_id", "") in run_to_experiment_id
             }
+            source_params_total = 0
+            source_metrics_total = 0
+            for version in versions:
+                counts = run_counts.get(version.get("run_id", ""))
+                if counts:
+                    source_params_total += counts[0]
+                    source_metrics_total += counts[1]
             stage_values = sorted(
                 {
                     version.get("current_stage", "")
@@ -2043,8 +2096,8 @@ class WorkspaceRegistryMigrator:
                         len(bundle.runs_by_experiment_id.get(experiment_id, []))
                         for experiment_id in source_experiment_ids
                     ),
-                    "source_params": 0,
-                    "source_metrics": 0,
+                    "source_params": source_params_total,
+                    "source_metrics": source_metrics_total,
                     "source_artifacts": 0,
                     "stages": ", ".join(stage_values) if stage_values else "None",
                     "owner_emails": model.get("user_id") or "",
@@ -2075,7 +2128,13 @@ class WorkspaceRegistryMigrator:
         if not rows:
             return 0
 
-        write_inventory_to_delta(pd.DataFrame(rows), self.tracking_table)
+        write_inventory_to_delta(
+            pd.DataFrame(rows),
+            self.tracking_table,
+            batch_id=batch_id,
+            migration_run_id=migration_run_id,
+            migrated_by=migrated_by,
+        )
         return len(rows)
 
     def get_pending_model_names(self) -> list[str]:

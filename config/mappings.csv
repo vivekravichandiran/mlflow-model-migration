@@ -1,0 +1,5 @@
+source_registry,source_selector,exclude_catalogs,exclude_schemas,target_registry,uc_target_catalog,uc_target_schema,model_name_prefix
+uc,CATALOG:ml_prod,,ml_prod.sandbox,uc,ml_prod_new,ml,
+uc,SCHEMA:ml_stage.models,,,uc,ml_stage_new,models,
+uc,MODEL:ml_prod.fraud.detector,,,uc,ml_prod_new,fraud,
+workspace,ALL,,,uc,legacy,imported,from_ws_

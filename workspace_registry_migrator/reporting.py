@@ -296,11 +296,18 @@ def _generate_inventory_rows(
 def write_inventory_to_delta(
     inventory_df: pd.DataFrame,
     tracking_table: str,
+    batch_id: str | None = None,
+    migration_run_id: str | None = None,
+    migrated_by: str | None = None,
 ) -> None:
     """MERGE inventory DataFrame into the Delta tracking table.
 
     Creates the table if it doesn't exist. Uses (source_host, model_name) as key.
     Only updates source-side columns; preserves target-side and migration_comments from prior migrations.
+
+    ``batch_id`` / ``migration_run_id`` / ``migrated_by`` are optional, additive
+    lineage columns (see DESIGN.md section 10). They are backfilled onto the
+    staging DataFrame when not already present so legacy callers keep working.
     """
     from pyspark.sql import SparkSession
     from pyspark.sql.functions import current_timestamp
@@ -309,9 +316,30 @@ def write_inventory_to_delta(
     if spark is None:
         raise RuntimeError("No active SparkSession")
 
+    inventory_df = inventory_df.copy()
+    # Additive lineage columns (never contain credential values). Always present
+    # on staging so the MERGE SQL below stays static and backward-compatible.
+    if "batch_id" not in inventory_df.columns:
+        inventory_df["batch_id"] = batch_id
+    if "migration_run_id" not in inventory_df.columns:
+        inventory_df["migration_run_id"] = migration_run_id
+    if "migrated_by" not in inventory_df.columns:
+        inventory_df["migrated_by"] = migrated_by
+
     sdf = spark.createDataFrame(inventory_df)
     sdf = sdf.withColumn("last_updated_at", current_timestamp())
     sdf.createOrReplaceTempView("_inventory_staging")
+
+    # Ensure additive lineage columns exist on an already-created table.
+    for col, _type in (
+        ("batch_id", "STRING"),
+        ("migration_run_id", "STRING"),
+        ("migrated_by", "STRING"),
+    ):
+        try:
+            spark.sql(f"ALTER TABLE {tracking_table} ADD COLUMNS ({col} {_type})")
+        except Exception:
+            pass  # column already exists or table not yet created
 
     # Create table if not exists
     spark.sql(f"""
@@ -346,7 +374,10 @@ def write_inventory_to_delta(
             migration_comments STRING,
             target_model_url STRING,
             target_experiment_urls STRING,
-            last_updated_at TIMESTAMP
+            last_updated_at TIMESTAMP,
+            batch_id STRING,
+            migration_run_id STRING,
+            migrated_by STRING
         )
         USING DELTA
     """)
@@ -375,6 +406,9 @@ def write_inventory_to_delta(
             target.latest_version_created = source.latest_version_created,
             target.created = source.created,
             target.discovery_comments = source.discovery_comments,
+            target.batch_id = COALESCE(source.batch_id, target.batch_id),
+            target.migration_run_id = COALESCE(source.migration_run_id, target.migration_run_id),
+            target.migrated_by = COALESCE(source.migrated_by, target.migrated_by),
             target.last_updated_at = current_timestamp()
         WHEN NOT MATCHED THEN INSERT *
     """)

@@ -18,6 +18,9 @@ from workspace_registry_migrator.framework_v2 import (
     StagedVersion,
 )
 
+# Three-stage, config-driven, auditable modules (importable without Spark/SDK).
+from workspace_registry_migrator import audit, config_loader, job_provisioner
+
 __all__ = [
     "MigrationOptions",
     "SourceWorkspaceCredentials",
@@ -26,5 +29,8 @@ __all__ = [
     "DiscoveryBundle",
     "MigrationSummary",
     "StagedVersion",
+    "audit",
+    "config_loader",
+    "job_provisioner",
 ]
 

@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MLflow Model Migration — Current State vs Future State</title>
+<style>
+:root{
+  --bg:#F7F8FB; --surface:#FFFFFF; --surface2:#FBFCFE; --border:#E4E8F0; --border2:#EEF1F6;
+  --ink:#101321; --ink2:#2B3145; --muted:#656C7F; --faint:#8E96A9;
+  --pink:#FF3F6C; --pink-soft:#FFF0F4; --pink-line:#FFC9D6;
+  --teal:#0E8F8C; --teal-soft:#E6F5F4; --teal-line:#9FD8D6;
+  --grey:#8B93A7; --grey-soft:#F2F4F8;
+  --amber:#B4700A; --amber-soft:#FEF6E7; --amber-line:#F4D79E;
+  --green:#0B7F58; --green-soft:#E8F7F1; --green-line:#A5DEC8;
+  --red:#C42B2B; --red-soft:#FDEDED; --red-line:#F3B9B9;
+  --violet:#5B4FD6; --violet-soft:#EFEDFC;
+  --r-sm:6px; --r-md:8px; --r-lg:12px; --r-xl:16px;
+  --sh-1:0 1px 3px rgba(16,19,33,.06), 0 1px 2px rgba(16,19,33,.04);
+  --sh-2:0 4px 14px rgba(16,19,33,.08), 0 2px 4px rgba(16,19,33,.05);
+  --mono:'JetBrains Mono','SFMono-Regular',ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  font-size:14px; line-height:1.6; -webkit-font-smoothing:antialiased;
+  font-feature-settings:'cv02','cv03','cv04','ss01';
+}
+h1,h2,h3,h4{margin:0; letter-spacing:-.02em; line-height:1.2}
+p{margin:0}
+code,.mono{font-family:var(--mono); font-size:.86em; letter-spacing:-.01em}
+a{color:var(--pink); text-decoration:none}
+.wrap{max-width:1180px; margin:0 auto; padding:0 32px}
+section{padding:64px 0; border-top:1px solid var(--border2)}
+section:first-of-type{border-top:none}
+.hero{
+  color:#fff; padding:0; border:none;
+  background:
+    radial-gradient(at 12% 18%, rgba(255,63,108,.28) 0px, transparent 55%),
+    radial-gradient(at 86% 76%, rgba(14,143,140,.30) 0px, transparent 52%),
+    radial-gradient(at 60% 8%, rgba(91,79,214,.22) 0px, transparent 45%),
+    linear-gradient(160deg,#141830 0%,#0B0E1C 100%);
+}
+.hero .wrap{padding-top:72px; padding-bottom:72px}
+.eyebrow{
+  display:inline-flex; align-items:center; gap:8px; padding:5px 12px;
+  border:1px solid rgba(255,255,255,.20); border-radius:9999px;
+  font-size:11px; font-weight:500; letter-spacing:.10em; text-transform:uppercase;
+  color:rgba(255,255,255,.82); background:rgba(255,255,255,.06);
+}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--pink);box-shadow:0 0 10px rgba(255,63,108,.9)}
+.hero h1{font-size:46px; font-weight:700; margin:24px 0 0; max-width:22ch; letter-spacing:-.03em}
+.hero h1 em{font-style:normal; background:linear-gradient(100deg,#FF3F6C 0%,#FF8A5B 60%,#FFC46B 100%);
+  -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent}
+.hero .lede{margin-top:20px; font-size:16px; line-height:1.65; color:rgba(255,255,255,.74); max-width:70ch}
+.hero .meta{margin-top:32px; display:flex; flex-wrap:wrap; gap:10px}
+.hero .meta span{font-size:11.5px; padding:5px 11px; border-radius:var(--r-sm);
+  background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.13); color:rgba(255,255,255,.80)}
+.kpis{margin-top:44px; display:grid; grid-template-columns:repeat(4,1fr); gap:1px; background:rgba(255,255,255,.12);
+  border:1px solid rgba(255,255,255,.12); border-radius:var(--r-lg); overflow:hidden}
+.kpi{background:rgba(255,255,255,.035); padding:20px 22px; backdrop-filter:blur(2px)}
+.kpi .n{font-size:26px; font-weight:700; letter-spacing:-.03em; color:#fff; font-variant-numeric:tabular-nums}
+.kpi .n small{font-size:14px; font-weight:600; color:rgba(255,255,255,.55); margin-left:2px}
+.kpi .l{margin-top:5px; font-size:11px; letter-spacing:.07em; text-transform:uppercase; color:rgba(255,255,255,.55)}
+.shead{display:flex; align-items:baseline; gap:14px; margin-bottom:8px}
+.snum{font-family:var(--mono); font-size:11px; font-weight:600; color:var(--pink); letter-spacing:.12em; padding-top:6px}
+.shead h2{font-size:28px; font-weight:650}
+.sub{color:var(--muted); font-size:15px; max-width:82ch; margin-top:10px; margin-left:38px}
+.card{background:var(--surface); border:1px solid var(--border); border-radius:var(--r-lg); padding:24px; box-shadow:var(--sh-1)}
+.grid2{display:grid; grid-template-columns:1fr 1fr; gap:20px}
+.grid3{display:grid; grid-template-columns:repeat(3,1fr); gap:20px}
+.grid4{display:grid; grid-template-columns:repeat(4,1fr); gap:16px}
+.mt16{margin-top:16px}.mt24{margin-top:24px}.mt32{margin-top:32px}.mt40{margin-top:40px}
+.badge{display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:9999px;
+  font-size:10.5px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; border:1px solid}
+.b-pink{background:var(--pink-soft); color:var(--pink); border-color:var(--pink-line)}
+.b-teal{background:var(--teal-soft); color:var(--teal); border-color:var(--teal-line)}
+.b-grey{background:var(--grey-soft); color:var(--muted); border-color:var(--border)}
+.b-amber{background:var(--amber-soft); color:var(--amber); border-color:var(--amber-line)}
+.b-green{background:var(--green-soft); color:var(--green); border-color:var(--green-line)}
+.b-red{background:var(--red-soft); color:var(--red); border-color:var(--red-line)}
+.b-violet{background:var(--violet-soft); color:var(--violet); border-color:#CFC9F6}
+.kicker{font-size:11px; font-weight:600; letter-spacing:.10em; text-transform:uppercase; color:var(--faint)}
+.hr{height:1px; background:var(--border2); margin:20px 0}
+.nsrow{display:grid; grid-template-columns:1fr 92px 1fr; gap:0; align-items:center}
+.nsbox{border-radius:var(--r-lg); padding:22px; border:1px solid}
+.ns-old{background:var(--grey-soft); border-color:#D7DCE6}
+.ns-new{background:linear-gradient(160deg,#F1FAF9,#E6F5F4); border-color:var(--teal-line)}
+.nslabel{font-size:11px; font-weight:600; letter-spacing:.09em; text-transform:uppercase; color:var(--muted);
+  margin-bottom:14px; display:flex; justify-content:space-between}
+.level{display:flex; align-items:center; gap:10px; padding:9px 12px; background:#fff; border:1px solid var(--border);
+  border-radius:var(--r-sm); margin-bottom:8px; font-family:var(--mono); font-size:12.5px}
+.level .tag{font-family:'Inter',sans-serif; font-size:9.5px; font-weight:700; letter-spacing:.08em;
+  text-transform:uppercase; color:var(--faint); margin-left:auto}
+.level.new{border-color:var(--teal-line); box-shadow:0 0 0 3px rgba(14,143,140,.07)}
+.level.ghost{border-style:dashed; background:transparent; color:var(--faint)}
+.arrowcol{display:flex; flex-direction:column; align-items:center; gap:8px; color:var(--pink)}
+.arrowcol .line{width:64px; height:1px; background:linear-gradient(90deg,var(--border),var(--pink),var(--border)); position:relative}
+.arrowcol .line::after{content:''; position:absolute; right:0; top:-4px; border-left:7px solid var(--pink);
+  border-top:4.5px solid transparent; border-bottom:4.5px solid transparent}
+.arrowcol .cap{font-size:10px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--pink)}
+.lane{border:1px solid var(--border); border-radius:var(--r-lg); overflow:hidden; background:var(--surface); box-shadow:var(--sh-1)}
+.lane-h{padding:16px 20px; display:flex; align-items:center; gap:12px; border-bottom:1px solid var(--border)}
+.lane-h.a{background:linear-gradient(100deg,#E6F5F4,#F4FBFA)}
+.lane-h.b{background:linear-gradient(100deg,#FFF0F4,#FFF7F9)}
+.lane-h h3{font-size:17px; font-weight:650}
+.lane-h .when{margin-left:auto; font-size:11.5px; color:var(--muted); font-weight:500}
+.steps{padding:6px 0}
+.step{display:grid; grid-template-columns:34px 1fr; gap:14px; padding:15px 20px; border-bottom:1px solid var(--border2)}
+.step:last-child{border-bottom:none}
+.step .i{width:26px; height:26px; border-radius:8px; display:grid; place-items:center; font-size:11.5px; font-weight:700;
+  font-variant-numeric:tabular-nums; background:var(--grey-soft); color:var(--ink2); border:1px solid var(--border)}
+.step.a .i{background:var(--teal-soft); color:var(--teal); border-color:var(--teal-line)}
+.step.b .i{background:var(--pink-soft); color:var(--pink); border-color:var(--pink-line)}
+.step h4{font-size:14px; font-weight:650; margin-bottom:3px}
+.step p{color:var(--muted); font-size:13px}
+.step .why{margin-top:7px; font-size:12px; color:var(--ink2); background:var(--surface2);
+  border-left:2px solid var(--border); padding:7px 11px; border-radius:0 var(--r-sm) var(--r-sm) 0}
+.rmap{border:1px solid var(--border); border-radius:var(--r-lg); background:var(--surface); overflow:hidden; box-shadow:var(--sh-1)}
+.rmap-head{display:grid; grid-template-columns:186px repeat(12,1fr); border-bottom:1px solid var(--border); background:var(--surface2)}
+.rmap-head div{padding:9px 0; text-align:center; font-size:10px; font-weight:600; letter-spacing:.05em;
+  color:var(--faint); border-left:1px solid var(--border2)}
+.rmap-head div:first-child{text-align:left; padding-left:20px; border-left:none; letter-spacing:.08em; text-transform:uppercase}
+.rrow{display:grid; grid-template-columns:186px 1fr; border-bottom:1px solid var(--border2); align-items:center}
+.rrow:last-child{border-bottom:none}
+.rrow .name{padding:13px 20px; font-size:13px; font-weight:600}
+.rrow .name small{display:block; font-weight:400; font-size:11.5px; color:var(--faint); margin-top:1px}
+.track{position:relative; height:56px;
+  background-image:repeating-linear-gradient(90deg,transparent,transparent calc(8.3333% - 1px),var(--border2) calc(8.3333% - 1px),var(--border2) 8.3333%)}
+.bar{position:absolute; top:16px; height:24px; border-radius:6px; display:flex; align-items:center; padding:0 10px;
+  font-size:11px; font-weight:600; color:#fff; white-space:nowrap; overflow:hidden}
+.bar.p0{background:linear-gradient(100deg,#5B4FD6,#7C6AF7)}
+.bar.p1{background:linear-gradient(100deg,#0E8F8C,#16B3AF)}
+.bar.p2{background:linear-gradient(100deg,#B4700A,#DFA23A)}
+.bar.p3{background:linear-gradient(100deg,#FF3F6C,#FF7A5C)}
+.bar.p4{background:linear-gradient(100deg,#0B7F58,#18A878)}
+.bar.ghostbar{background:repeating-linear-gradient(45deg,#C9CFDC,#C9CFDC 6px,#DDE2EB 6px,#DDE2EB 12px); color:var(--ink2)}
+table{width:100%; border-collapse:collapse; background:var(--surface); border:1px solid var(--border);
+  border-radius:var(--r-lg); overflow:hidden}
+th{background:var(--surface2); font-size:10.5px; font-weight:600; text-transform:uppercase; letter-spacing:.07em;
+  color:var(--faint); text-align:left; padding:11px 16px; border-bottom:1px solid var(--border)}
+td{padding:13px 16px; border-bottom:1px solid var(--border2); font-size:13px; vertical-align:top}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover{background:rgba(255,63,108,.025)}
+td strong{font-weight:650}
+.t-wrap{border-radius:var(--r-lg); overflow:hidden; box-shadow:var(--sh-1)}
+.call{border-radius:var(--r-lg); padding:18px 20px; border:1px solid; display:grid; grid-template-columns:auto 1fr; gap:14px}
+.call .ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-size:14px;font-weight:700}
+.call h4{font-size:13.5px; font-weight:650; margin-bottom:4px}
+.call p{font-size:13px; color:var(--ink2)}
+.c-warn{background:var(--amber-soft); border-color:var(--amber-line)} .c-warn .ic{background:#F4D79E;color:#7A4A00}
+.c-danger{background:var(--red-soft); border-color:var(--red-line)} .c-danger .ic{background:#F3B9B9;color:#8A1414}
+.c-good{background:var(--green-soft); border-color:var(--green-line)} .c-good .ic{background:#A5DEC8;color:#065239}
+.c-info{background:var(--violet-soft); border-color:#CFC9F6} .c-info .ic{background:#CFC9F6;color:#332A8F}
+.arch{display:grid; gap:14px}
+.tier{border:1px solid var(--border); border-radius:var(--r-lg); background:var(--surface); overflow:hidden}
+.tier-h{padding:10px 16px; background:var(--surface2); border-bottom:1px solid var(--border);
+  font-size:10.5px; font-weight:600; letter-spacing:.09em; text-transform:uppercase; color:var(--muted);
+  display:flex; align-items:center; gap:8px}
+.tier-b{padding:16px; display:flex; gap:12px; flex-wrap:wrap}
+.node{flex:1 1 0; min-width:150px; border:1px solid var(--border); border-radius:var(--r-md); padding:13px 14px; background:var(--surface2)}
+.node .nt{font-size:13px; font-weight:650; margin-bottom:3px}
+.node .nd{font-size:11.5px; color:var(--muted); line-height:1.5}
+.node.acc{border-color:var(--teal-line); background:var(--teal-soft)}
+.node.pk{border-color:var(--pink-line); background:var(--pink-soft)}
+.node.vi{border-color:#CFC9F6; background:var(--violet-soft)}
+.node.old{border-style:dashed; background:transparent; opacity:.75}
+.flowdown{text-align:center; color:var(--faint); font-size:16px; line-height:1; margin:-4px 0}
+.rule{display:grid; grid-template-columns:auto 1fr; gap:14px; padding:16px 0; border-bottom:1px solid var(--border2)}
+.rule:last-child{border-bottom:none}
+.rule .n{font-family:var(--mono); font-size:12px; font-weight:700; color:var(--pink); padding-top:2px}
+.rule h4{font-size:13.5px; font-weight:650; margin-bottom:3px}
+.rule p{font-size:13px; color:var(--muted)}
+pre{background:#0E1120; color:#E7EAF3; border-radius:var(--r-lg); padding:20px; overflow:auto;
+  font-family:var(--mono); font-size:12.5px; line-height:1.65; margin:0}
+pre .c{color:#6B7594} pre .k{color:#FF7DA0} pre .s{color:#7FD1C8} pre .y{color:#F0C36B} pre .g{color:#8FD08A}
+footer{background:#0B0E1C; color:rgba(255,255,255,.6); padding:40px 0; border:none}
+footer .wrap{display:flex; justify-content:space-between; gap:20px; flex-wrap:wrap; font-size:12px}
+@media (max-width:960px){
+  .grid2,.grid3,.grid4,.kpis{grid-template-columns:1fr}
+  .nsrow{grid-template-columns:1fr}
+  .hero h1{font-size:34px}
+  .rmap{overflow-x:auto}
+}
+@media print{
+  body{background:#fff} section{page-break-inside:avoid; padding:28px 0}
+  .hero{background:#0B0E1C !important; -webkit-print-color-adjust:exact}
+  *{-webkit-print-color-adjust:exact; print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="eyebrow"><span class="dot"></span> MLflow Model Migration &nbsp;·&nbsp; Design v6</span>
+    <h1>From a single notebook to a <em>three-stage, audited</em> migration platform</h1>
+    <p class="lede">Re-architect the workspace-registry migrator into provisioned Databricks Jobs across
+      Inventory, Migration and Validation — config-driven by CSV, credentialed by secret-referenced widgets,
+      parallel across models, and fully auditable per batch.</p>
+    <div class="meta">
+      <span>Scope: workspace_registry_migrator</span>
+      <span>Source @ 34d0566</span>
+      <span>Credentials: secret refs only</span>
+      <span>Failure model: non-blocking</span>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="n">3<small> stages</small></div><div class="l">Inventory · Migration · Validation</div></div>
+      <div class="kpi"><div class="n">3<small> jobs</small></div><div class="l">Auto-provisioned by wrapper</div></div>
+      <div class="kpi"><div class="n">4<small> tables</small></div><div class="l">Delta audit model</div></div>
+      <div class="kpi"><div class="n">0<small> secrets</small></div><div class="l">In files or widgets</div></div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<section>
+  <div class="shead"><span class="snum">01</span><h2>Current state</h2></div>
+  <p class="sub">Today the tool is a single notebook with inline configuration. It migrates models well,
+    but discovery and migration run in one pass, models process one at a time, credentials sit in notebook
+    variables, and the audit trail cannot tell one run from another.</p>
+
+  <div class="grid3 mt32">
+    <div class="card">
+      <span class="badge b-grey">Today</span>
+      <h3 style="font-size:16px;margin:12px 0 8px">One notebook, one pass</h3>
+      <p style="color:var(--muted);font-size:13px">Config is hand-edited Python. Discovery + migration run
+        together with no sign-off gate and no independent validation.</p>
+    </div>
+    <div class="card" style="border-color:var(--amber-line)">
+      <span class="badge b-amber">The friction</span>
+      <h3 style="font-size:16px;margin:12px 0 8px">Sequential &amp; opaque</h3>
+      <p style="color:var(--muted);font-size:13px">Models migrate one at a time; credentials live in the
+        notebook; verification is count-only; source metrics are written as zero.</p>
+    </div>
+    <div class="card" style="border-color:var(--red-line)">
+      <span class="badge b-red">The cost</span>
+      <h3 style="font-size:16px;margin:12px 0 8px">No batch identity</h3>
+      <p style="color:var(--muted);font-size:13px">The tracking table UPSERTs on <code>(source_host,
+        model_name)</code> — runs overwrite each other, so batches can't be distinguished or diffed.</p>
+    </div>
+  </div>
+
+  <div class="arch mt32">
+    <div class="tier">
+      <div class="tier-h"><span class="badge b-grey">Entry</span> Operator</div>
+      <div class="tier-b">
+        <div class="node old"><div class="nt">Notebook — Cell 2 config</div><div class="nd">Hand-edited Python variables; PAT/token inline.</div></div>
+        <div class="node old"><div class="nt">Run All</div><div class="nd">Discovery + migration in a single execution.</div></div>
+      </div>
+    </div>
+    <div class="flowdown">&#9660;</div>
+    <div class="tier">
+      <div class="tier-h"><span class="badge b-grey">Engine</span> execute_migration()</div>
+      <div class="tier-b">
+        <div class="node"><div class="nt">Discovery</div><div class="nd">Scan source; model-linked experiments only.</div></div>
+        <div class="node old"><div class="nt">Sequential model loop</div><div class="nd">One model at a time for live output.</div></div>
+        <div class="node"><div class="nt">Count-only verify</div><div class="nd">Compares READY version counts.</div></div>
+      </div>
+    </div>
+    <div class="flowdown">&#9660;</div>
+    <div class="tier">
+      <div class="tier-h"><span class="badge b-grey">Storage</span> Single Delta table</div>
+      <div class="tier-b">
+        <div class="node old"><div class="nt">_tracking (UPSERT)</div><div class="nd">Keyed on (source_host, model_name); source metrics = 0; no batch_id.</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="shead"><span class="snum">02</span><h2>The transformation</h2></div>
+  <p class="sub">The same proven engine, re-wrapped into three provisioned stages with file-driven config,
+    secret-referenced credentials, model-level parallelism and a per-batch audit model.</p>
+
+  <div class="card mt32" style="padding:28px">
+    <div class="nsrow">
+      <div class="nsbox ns-old">
+        <div class="nslabel"><span>Current — single pass</span><span class="mono" style="text-transform:none">1 notebook</span></div>
+        <div class="level ghost"><span>no provisioning</span><span class="tag">missing</span></div>
+        <div class="level"><span>inline config + creds</span><span class="tag">notebook</span></div>
+        <div class="level"><span>discover + migrate</span><span class="tag">coupled</span></div>
+        <div class="level ghost"><span>no validation stage</span><span class="tag">missing</span></div>
+        <div class="level"><span>_tracking (upsert)</span><span class="tag">1 table</span></div>
+      </div>
+      <div class="arrowcol">
+        <span class="cap">RE-ARCH</span>
+        <div class="line"></div>
+        <span class="cap" style="color:var(--faint)">v6</span>
+      </div>
+      <div class="nsbox ns-new">
+        <div class="nslabel"><span>Future — three stages</span><span class="mono" style="text-transform:none">jobs + CSV</span></div>
+        <div class="level new"><span>00_setup_jobs wrapper</span><span class="tag" style="color:var(--teal)">new</span></div>
+        <div class="level new"><span>widgets (secret refs) + mappings.csv</span><span class="tag" style="color:var(--teal)">new</span></div>
+        <div class="level new"><span>Stage 1 · Inventory</span><span class="tag" style="color:var(--teal)">gate</span></div>
+        <div class="level new"><span>Stage 2 · Migration (parallel)</span><span class="tag" style="color:var(--teal)">new</span></div>
+        <div class="level new"><span>Stage 3 · Validation</span><span class="tag" style="color:var(--teal)">new</span></div>
+        <div class="level new"><span>4 Delta audit tables + batch_id</span><span class="tag" style="color:var(--teal)">new</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="call c-info mt24">
+    <div class="ic">i</div>
+    <div><h4>The unlock: a shared <code>batch_id</code> across three gated stages</h4>
+    <p>Inventory generates a <code>batch_id</code> and persists a reviewable work queue. Migration and
+      Validation receive that id, so every run is independently identifiable, resumable, and diffable —
+      without changing the underlying migration engine.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="shead"><span class="snum">03</span><h2>Future state — component flow</h2></div>
+  <p class="sub">Every component in play, top to bottom: the wrapper provisions the jobs; the jobs run one
+    shared dispatcher; config and secrets feed the engine; the engine drives the three stages against the
+    source and target workspaces; all four audit tables record the outcome.</p>
+
+  <div class="arch mt32">
+    <div class="tier">
+      <div class="tier-h"><span class="badge b-violet">Tier 0</span> Provisioning &mdash; run once</div>
+      <div class="tier-b">
+        <div class="node pk"><div class="nt">00_setup_jobs (wrapper)</div><div class="nd">Creates/updates the three stage jobs; idempotent; prints job IDs + URLs.</div></div>
+        <div class="node vi"><div class="nt">job_provisioner.py</div><div class="nd">Builds JobSettings/Task; compute binding; run-as; ACLs.</div></div>
+        <div class="node"><div class="nt">Databricks Jobs SDK</div><div class="nd">jobs.create / jobs.reset.</div></div>
+      </div>
+    </div>
+    <div class="flowdown">&#9660;&nbsp; creates</div>
+    <div class="tier">
+      <div class="tier-h"><span class="badge b-pink">Tier 1</span> Orchestration &mdash; Databricks Jobs</div>
+      <div class="tier-b">
+        <div class="node pk"><div class="nt">Job: Inventory</div><div class="nd">stage=inventory</div></div>
+        <div class="node pk"><div class="nt">Job: Migration</div><div class="nd">stage=migration</div></div>
+        <div class="node pk"><div class="nt">Job: Validation</div><div class="nd">stage=validation</div></div>
+        <div class="node old"><div class="nt">Optional: Chained job</div><div class="nd">inventory&rarr;migration&rarr;validation (non-gated automation).</div></div>
+      </div>
+    </div>
+    <div class="flowdown">&#9660;&nbsp; all run</div>
+    <div class="tier">
+      <div class="tier-h"><span class="badge b-teal">Tier 2</span> Dispatcher &amp; config inputs</div>
+      <div class="tier-b">
+        <div class="node pk"><div class="nt">migration_runner (dispatcher)</div><div class="nd">Widgets &rarr; run_stage(...).</div></div>
+        <div class="node acc"><div class="nt">Widgets (secret refs)</div><div class="nd">scope + key names; never raw tokens.</div></div>
+        <div class="node acc"><div class="nt">mappings.csv</div><div class="nd">scope&rarr;target rows; credential-free; git-safe.</div></div>
+        <div class="node acc"><div class="nt">Secret scope</div><div class="nd">dbutils.secrets.get() at runtime.</div></div>
+      </div>
+    </div>
+    <div class="flowdown">&#9660;</div>
+    <div class="tier">
+      <div class="tier-h"><span class="badge b-teal">Tier 3</span> Engine (workspace_registry_migrator)</div>
+      <div class="tier-b">
+        <div class="node acc"><div class="nt">config_loader.py</div><div class="nd">Resolve secrets; parse/validate CSV; expand selectors; gating.</div></div>
+        <div class="node"><div class="nt">framework_v2.py</div><div class="nd">Discovery, two-phase migrate, validate_batch, batch_id.</div></div>
+        <div class="node"><div class="nt">rest_client.py</div><div class="nd">Thread-safe REST + presigned artifact download.</div></div>
+        <div class="node"><div class="nt">reporting.py</div><div class="nd">Inventory/migration reports + audit writers.</div></div>
+      </div>
+    </div>
+    <div class="flowdown">&#9660;</div>
+    <div class="tier">
+      <div class="tier-h"><span class="badge b-pink">Tier 4</span> Stages (runtime)</div>
+      <div class="tier-b">
+        <div class="node pk"><div class="nt">1 · Inventory</div><div class="nd">Discover + enrich; generate batch_id; no target writes.</div></div>
+        <div class="node pk"><div class="nt">2 · Migration</div><div class="nd">Parallel across models; versions ordered per model; non-blocking.</div></div>
+        <div class="node pk"><div class="nt">3 · Validation</div><div class="nd">Parity checks; optional checksums; non-blocking.</div></div>
+      </div>
+    </div>
+    <div class="flowdown">&#9660;&nbsp; read / write</div>
+    <div class="tier">
+      <div class="tier-h"><span class="badge b-grey">Tier 5</span> Workspaces</div>
+      <div class="tier-b">
+        <div class="node"><div class="nt">Source workspace</div><div class="nd">REST, read-only (search / get / download).</div></div>
+        <div class="node acc"><div class="nt">Target workspace</div><div class="nd">SDK; current notebook runtime context.</div></div>
+      </div>
+    </div>
+    <div class="flowdown">&#9660;&nbsp; audit</div>
+    <div class="tier">
+      <div class="tier-h"><span class="badge b-teal">Tier 6</span> Delta audit model</div>
+      <div class="tier-b">
+        <div class="node acc"><div class="nt">_tracking</div><div class="nd">Model grain, UPSERT (resume); source parity populated.</div></div>
+        <div class="node acc"><div class="nt">_version_audit</div><div class="nd">Version grain, append-only; migration + validation rows.</div></div>
+        <div class="node acc"><div class="nt">_batch_history</div><div class="nd">Stage grain, append-only; counts + parallelism settings.</div></div>
+        <div class="node acc"><div class="nt">_run_log</div><div class="nd">Append-only logs; dropped-field warnings; no secrets.</div></div>
+      </div>
+    </div>
+  </div>
+
+  <p class="sub" style="margin-left:0;margin-top:20px"><strong>What changes vs what doesn't:</strong>
+    Tiers 0&ndash;2 and the four audit tables are new; <code>rest_client.py</code> and the core migration
+    engine in <code>framework_v2.py</code> are reused largely unchanged. The source workspace stays strictly
+    read-only.</p>
+</section>
+
+<section>
+  <div class="shead"><span class="snum">04</span><h2>The three stages</h2></div>
+  <p class="sub">Each stage is a separate job run, gated on the previous one, linked by <code>batch_id</code>.
+    Inventory is a sign-off checkpoint; Migration and Validation are resumable and non-blocking.</p>
+
+  <div class="grid3 mt32">
+    <div class="lane">
+      <div class="lane-h a"><span class="badge b-teal">Stage 1</span><h3>Inventory</h3></div>
+      <div class="steps">
+        <div class="step a"><div class="i">1</div><div><h4>Discover + enrich</h4><p>Scan source per mapping; populate source params/metrics/artifacts, flavors, requirements, owners, readiness.</p></div></div>
+        <div class="step a"><div class="i">2</div><div><h4>Generate batch_id</h4><p>Persist the reviewable work queue (all PENDING). No target writes.</p><div class="why">Output batch_id is copied into the Migration job params.</div></div></div>
+        <div class="step a"><div class="i">3</div><div><h4>Sign off</h4><p>Review _tracking / readiness before any migration.</p></div></div>
+      </div>
+    </div>
+    <div class="lane">
+      <div class="lane-h b"><span class="badge b-pink">Stage 2</span><h3>Migration</h3></div>
+      <div class="steps">
+        <div class="step b"><div class="i">1</div><div><h4>Gate on inventory</h4><p>Require _tracking rows for batch_id; read PENDING/FAILED.</p></div></div>
+        <div class="step b"><div class="i">2</div><div><h4>Parallel across models</h4><p>batch_size / model_workers / download_workers / register_workers.</p><div class="why">Versions within a model stay ordered; Spark tracking writes stay main-thread.</div></div></div>
+        <div class="step b"><div class="i">3</div><div><h4>Record outcomes</h4><p>Append _version_audit (migration); update _tracking; non-blocking on item failure.</p></div></div>
+      </div>
+    </div>
+    <div class="lane">
+      <div class="lane-h b"><span class="badge b-pink">Stage 3</span><h3>Validation</h3></div>
+      <div class="steps">
+        <div class="step b"><div class="i">1</div><div><h4>Gate on migration</h4><p>Require migration for batch_id.</p></div></div>
+        <div class="step b"><div class="i">2</div><div><h4>Parity checks</h4><p>Count, ordering, params/metrics/artifacts match, tags, stage/alias; checksums if enabled.</p></div></div>
+        <div class="step b"><div class="i">3</div><div><h4>Record verdict</h4><p>Append _version_audit (validation); mismatches recorded, never fail the job.</p></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="call c-warn mt24">
+    <div class="ic">!</div>
+    <div><h4>Non-blocking by design</h4>
+    <p>No individual model or version failure fails the batch or the Databricks job — every failure is
+      recorded in the audit tables and the run completes. Only configuration/gate errors (bad widgets,
+      missing inventory for a batch, unresolvable secret reference) fail fast.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="shead"><span class="snum">05</span><h2>Cardinal rules</h2></div>
+  <p class="sub">The non-negotiables that every stage and the provisioning wrapper must honour.</p>
+  <div class="card mt32">
+    <div class="rule"><div class="n">R1</div><div><h4>Credentials are secret references only.</h4><p>Widgets carry scope + key names; secrets resolve via <code>dbutils.secrets.get()</code>. No raw token ever enters a widget, file or audit table.</p></div></div>
+    <div class="rule"><div class="n">R2</div><div><h4>One source workspace per batch.</h4><p>Multiple sources means multiple batches, each with its own <code>batch_id</code>.</p></div></div>
+    <div class="rule"><div class="n">R3</div><div><h4>Stages are gated and linked by batch_id.</h4><p>Migration requires Inventory; Validation requires Migration. batch_id handoff is a manual copy from the Inventory output.</p></div></div>
+    <div class="rule"><div class="n">R4</div><div><h4>Item failures never fail the job.</h4><p>Record and continue. Only config/gate errors fail fast.</p></div></div>
+    <div class="rule"><div class="n">R5</div><div><h4>Parallelism is widget-driven.</h4><p>Models migrate concurrently; versions within a model stay ordered to preserve numbering.</p></div></div>
+    <div class="rule"><div class="n">R6</div><div><h4>Audit is append-only and complete.</h4><p>Source parity, per-version detail, who/when/duration, and logs are persisted; <code>_tracking</code> stays UPSERT for resume.</p></div></div>
+  </div>
+</section>
+
+<section>
+  <div class="shead"><span class="snum">06</span><h2>Audit data model</h2></div>
+  <p class="sub">Four Delta tables keyed by <code>batch_id</code>. <code>_tracking</code> upserts for resume; the
+    rest are append-only so every batch is preserved for diffing.</p>
+  <div class="t-wrap mt32">
+    <table>
+      <thead><tr>
+        <th style="width:22%">Table</th><th style="width:14%">Grain</th><th style="width:14%">Write mode</th>
+        <th style="width:12%">Written by</th><th style="width:38%">Purpose</th>
+      </tr></thead>
+      <tbody>
+        <tr><td><strong>_tracking</strong></td><td>Model</td><td><span class="badge b-amber">UPSERT</span></td><td>Inventory + Migration</td><td>Resumable work queue; source parity populated; batch + timestamp columns.</td></tr>
+        <tr><td><strong>_version_audit</strong></td><td>Version</td><td><span class="badge b-green">Append</span></td><td>Migration + Validation</td><td>Per-version outcome and parity (params/metrics/artifacts match, ordering, checksums).</td></tr>
+        <tr><td><strong>_batch_history</strong></td><td>Stage</td><td><span class="badge b-green">Append</span></td><td>All stages</td><td>One row per stage execution: counts, parallelism settings, duration, verdict.</td></tr>
+        <tr><td><strong>_run_log</strong></td><td>Log line</td><td><span class="badge b-green">Append</span></td><td>All stages</td><td>Persisted logs incl. dropped-field warnings. No credential values.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card mt24">
+    <div class="kicker" style="margin-bottom:14px">Diff two batches (validation)</div>
+<pre><span class="k">SELECT</span> a.source_model_name, a.source_version, a.validation_status <span class="k">AS</span> prev, b.validation_status <span class="k">AS</span> curr
+<span class="k">FROM</span> {prefix}_version_audit a
+<span class="k">JOIN</span> {prefix}_version_audit b <span class="k">USING</span> (source_host, source_model_name, source_version)
+<span class="k">WHERE</span> a.stage=<span class="s">'validation'</span> <span class="k">AND</span> b.stage=<span class="s">'validation'</span>
+  <span class="k">AND</span> a.batch_id=:b1 <span class="k">AND</span> b.batch_id=:b2 <span class="k">AND</span> a.validation_status&lt;&gt;b.validation_status;
+</pre>
+  </div>
+</section>
+
+<section>
+  <div class="shead"><span class="snum">07</span><h2>Implementation roadmap</h2></div>
+  <p class="sub">Three delivery phases. Each ends with a testable exit gate; the engine stays backward-compatible throughout.</p>
+  <div class="rmap mt32">
+    <div class="rmap-head">
+      <div>Phase</div><div>W1</div><div>W2</div><div>W3</div><div>W4</div><div>W5</div><div>W6</div>
+      <div>W7</div><div>W8</div><div>W9</div><div>W10</div><div>W11</div><div>W12</div>
+    </div>
+    <div class="rrow">
+      <div class="name">Phase 1 — Foundation<small>Wrapper, dispatcher, config, batch_id, Stage 1</small></div>
+      <div class="track"><div class="bar p1" style="left:0%; width:33.2%">Provision + Inventory</div></div>
+    </div>
+    <div class="rrow">
+      <div class="name">Phase 2 — Migration<small>Parallel pipeline, non-blocking, version audit</small></div>
+      <div class="track"><div class="bar p3" style="left:33.2%; width:33.2%">Stage 2 + audit</div></div>
+    </div>
+    <div class="rrow">
+      <div class="name">Phase 3 — Validation<small>Parity, checksums, batch history, logs</small></div>
+      <div class="track"><div class="bar p4" style="left:66.4%; width:33.2%">Stage 3 + diff</div></div>
+    </div>
+    <div class="rrow">
+      <div class="name">Future — functional gaps<small>Feature Store, permissions, serving</small></div>
+      <div class="track"><div class="bar ghostbar" style="left:0%; width:99.6%">Out of scope (tracked separately)</div></div>
+    </div>
+  </div>
+
+  <div class="grid4 mt24">
+    <div class="card"><span class="badge b-teal">Exit gate 1</span><p class="mt16" style="font-size:13px;color:var(--ink2)">Wrapper creates 3 jobs idempotently; Inventory writes a reviewable batch with populated source metrics.</p></div>
+    <div class="card"><span class="badge b-pink">Exit gate 2</span><p class="mt16" style="font-size:13px;color:var(--ink2)">Migration runs models in parallel; an injected per-model failure does not fail the job; resume works.</p></div>
+    <div class="card"><span class="badge b-green">Exit gate 3</span><p class="mt16" style="font-size:13px;color:var(--ink2)">Validation records per-version parity; two batches can be diffed via <code>_version_audit</code>.</p></div>
+    <div class="card"><span class="badge b-grey">Always</span><p class="mt16" style="font-size:13px;color:var(--ink2)">No credential value in widgets' persisted state, logs, or audit tables.</p></div>
+  </div>
+</section>
+
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>MLflow Model Migration — Design v6 · Current vs Future State</span>
+    <span>Companion: <code>DESIGN.md</code></span>
+  </div>
+</footer>
+
+</body>
+</html>
